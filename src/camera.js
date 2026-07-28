@@ -8,8 +8,8 @@
  * ─────────────────────────────────────────────────────────────────────────────
  * THE ONE IDEA: DIVIDE BY DEPTH
  *
- *     sx = centreX + x * focal / z
- *     sy = centreY - y * focal / z
+ *     sx =  x * focal / z
+ *     sy = -y * focal / z
  *
  * That's it. That's perspective. Things far away are divided by a bigger
  * number, so they move less across the screen and appear smaller. Every 3D
@@ -33,6 +33,20 @@
  * configure a camera that is elevated but pointed at nothing.
  *
  * ─────────────────────────────────────────────────────────────────────────────
+ * WHY THE OUTPUT IS CENTRED ON NOTHING
+ *
+ * project() returns coordinates around (0, 0) — its own optical centre — and
+ * has no opinion about where on a screen that centre lands. viewport.js decides
+ * that; render.js applies it once.
+ *
+ * This file used to add half of a hardcoded 1600x900 to every point, which
+ * quietly made the camera the fourth module with a baked-in idea of screen
+ * size, and made an adaptive frame impossible: you cannot move a centre that is
+ * a module-level constant. Handing that decision away is also just the more
+ * honest boundary. A projection has an optical centre. It does not have a view
+ * about where you paste the picture.
+ *
+ * ─────────────────────────────────────────────────────────────────────────────
  * WHY CULL THE NEAR PLANE
  *
  * As z approaches zero, focal/z approaches infinity. At exactly zero you divide
@@ -43,12 +57,10 @@
  * comparison and removes the entire class of bug.
  */
 
-import { CAMERA, VIRTUAL_WIDTH, VIRTUAL_HEIGHT } from './config.js';
+import { CAMERA } from './config.js';
 
 export function createCamera(overrides = {}) {
   const settings = { ...CAMERA, ...overrides };
-  const centreX = VIRTUAL_WIDTH / 2;
-  const centreY = VIRTUAL_HEIGHT / 2;
 
   // The tilt needed to put `lookAtZ` in the middle of the frame: the camera is
   // `height` above the arena's centre line and (lookAtZ + back) away from its
@@ -65,9 +77,9 @@ export function createCamera(overrides = {}) {
     pitch,
 
     /**
-     * World point → screen point. Returns null if it's too close to draw.
+     * World point → picture point. Returns null if it's too close to draw.
      *
-     * sx, sy   where to draw it, in virtual screen space
+     * sx, sy   where to draw it, relative to the optical centre
      * depth    how far away it is — used to sort far-to-near when drawing
      * scale    how much to shrink world-sized things at this depth
      */
@@ -92,8 +104,8 @@ export function createCamera(overrides = {}) {
       // 4. The perspective divide — the whole trick, in two lines.
       const scale = settings.focal / rz;
       return {
-        sx: centreX + x * scale,
-        sy: centreY - ry * scale,
+        sx: x * scale,
+        sy: -ry * scale,
         depth: rz,
         scale,
       };

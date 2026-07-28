@@ -14,15 +14,7 @@
  * The draw order in draw() below IS the depth sort.
  */
 
-import {
-  ARENA,
-  BALL,
-  COLORS,
-  VIRTUAL_WIDTH,
-  VIRTUAL_HEIGHT,
-  RULES,
-  UI,
-} from './config.js';
+import { ARENA, BALL, COLORS, RULES, UI } from './config.js';
 import { STATE } from './state.js';
 import { drawCues } from './depthcues.js';
 
@@ -31,39 +23,53 @@ const halfH = ARENA.height / 2;
 
 export function createRenderer(canvas) {
   const ctx = canvas.getContext('2d');
-  let scale = 1;
-  let offsetX = 0;
-  let offsetY = 0;
+  // Both handed in by main.js on every resize: `view` is where the arena sits,
+  // `ui` is where the controls sit. Sensible identity defaults so a draw before
+  // the first resize renders something rather than throwing.
+  let view = { scale: 1, originX: 0, originY: 0, width: 1, height: 1 };
+  let ui = null;
 
   /**
-   * Fit the 1600x900 virtual picture into whatever the browser gave us,
-   * letterboxing to preserve the aspect ratio.
+   * TWO TRANSFORMS, NOT ONE
    *
-   * Same idea as the 2D game: the game thinks in virtual units and reality is
-   * accommodated here, at the last possible moment. devicePixelRatio is what
-   * keeps the lines crisp on a retina display instead of softly doubled.
+   * The old renderer had a single transform: scale the whole 1600x900 picture,
+   * UI and all, to fit the window. That is exactly what made the HUD buttons
+   * 15 pixels wide on a phone — the controls were being treated as part of the
+   * scenery.
+   *
+   * So the scenery and the controls now get their own spaces. World space is
+   * scaled and centred on the camera's optical centre; UI space is plain CSS
+   * pixels with the origin at the top-left, which is the space layout.js works
+   * in and the space a tap arrives in. No conversion, so nothing to get wrong.
+   *
+   * devicePixelRatio is applied to both and nowhere else — one multiplication
+   * at the very edge is what keeps lines crisp on a retina display instead of
+   * softly doubled.
    */
-  function resize() {
+  function resize(nextView, nextUi) {
+    view = nextView;
+    ui = nextUi;
     const dpr = window.devicePixelRatio || 1;
-    const w = canvas.clientWidth;
-    const h = canvas.clientHeight;
-    canvas.width = Math.round(w * dpr);
-    canvas.height = Math.round(h * dpr);
-    scale = Math.min(w / VIRTUAL_WIDTH, h / VIRTUAL_HEIGHT);
-    offsetX = (w - VIRTUAL_WIDTH * scale) / 2;
-    offsetY = (h - VIRTUAL_HEIGHT * scale) / 2;
+    canvas.width = Math.round(view.width * dpr);
+    canvas.height = Math.round(view.height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
-  function beginVirtual(shakeX, shakeY) {
+  function beginWorld(shakeX, shakeY) {
     const dpr = window.devicePixelRatio || 1;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.translate(offsetX + shakeX, offsetY + shakeY);
-    ctx.scale(scale, scale);
+    ctx.translate(view.originX + shakeX, view.originY + shakeY);
+    ctx.scale(view.scale, view.scale);
+  }
+
+  function beginUI(shakeX, shakeY) {
+    const dpr = window.devicePixelRatio || 1;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.translate(shakeX, shakeY);
   }
 
   function background() {
-    const g = ctx.createLinearGradient(0, 0, 0, VIRTUAL_HEIGHT);
+    const g = ctx.createLinearGradient(0, 0, 0, view.height);
     g.addColorStop(0, COLORS.bgTop);
     g.addColorStop(1, COLORS.bgBottom);
     ctx.fillStyle = g;
@@ -192,21 +198,28 @@ export function createRenderer(canvas) {
     ctx.strokeStyle = COLORS.border;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.roundRect(rect.x, rect.y, rect.w, rect.h, 14);
+    ctx.roundRect(rect.x, rect.y, rect.w, rect.h, UI.radius);
     ctx.fill();
     ctx.stroke();
-    text(label, rect.x + rect.w / 2, rect.y + rect.h / 2, 34);
+    // Shrink the label if the button had to shrink to fit a narrow screen —
+    // otherwise "REMATCH" runs out over both edges on a phone.
+    const size = Math.min(ui.font(34), (rect.w * 0.8) / (label.length * 0.6));
+    text(label, rect.x + rect.w / 2, rect.y + rect.h / 2, size);
   }
 
   function hud(world) {
-    text(`${world.score.player}`, 80, 60, 54, COLORS.player, 'left');
-    text(`${world.score.ai}`, VIRTUAL_WIDTH - 240, 60, 54, COLORS.ai, 'right');
-    text(`first to ${RULES.winScore}`, VIRTUAL_WIDTH / 2, 46, 24, COLORS.textDim);
+    const { scoreY, playerX, aiX, titleX } = ui.hud;
+    text(`${world.score.player}`, playerX, scoreY, ui.font(54), COLORS.player, 'left');
+    text(`${world.score.ai}`, aiX, scoreY, ui.font(54), COLORS.ai, 'right');
+    // On a phone the score and the two buttons already fill the top row, so the
+    // "first to 7" caption drops below them rather than colliding with them.
+    const captionY = ui.stacked ? scoreY + ui.font(34) : scoreY - ui.font(8);
+    text(`first to ${RULES.winScore}`, titleX, captionY, ui.font(24), COLORS.textDim);
     if (world.rally > 2) {
-      text(`rally ${world.rally}`, VIRTUAL_WIDTH / 2, 82, 22, COLORS.textDim);
+      text(`rally ${world.rally}`, titleX, captionY + ui.font(30), ui.font(22), COLORS.textDim);
     }
-    button(UI.hud.pause, '❚❚');
-    button(UI.hud.mute, '♪');
+    button(ui.hud.pause, '❚❚');
+    button(ui.hud.mute, '♪');
   }
 
   function overlay() {
@@ -214,65 +227,114 @@ export function createRenderer(canvas) {
     ctx.fillRect(-9999, -9999, 99999, 99999);
   }
 
+  /**
+   * Text that wraps to the available width.
+   *
+   * The menu's explanatory lines are the whole reason a first-time player knows
+   * to watch the shadow instead of the ball, and the shadow is not optional —
+   * see depthcues.js. On a phone those lines are two or three times the width
+   * of the screen, so wrapping them is not typographic politeness, it's the
+   * difference between the game teaching you how to play it and not.
+   */
+  function wrapped(str, x, y, size, colour, maxWidth, lineHeight) {
+    ctx.font = `600 ${size}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+    const words = str.split(' ');
+    const lines = [];
+    let line = '';
+    for (const word of words) {
+      const candidate = line ? `${line} ${word}` : word;
+      if (line && ctx.measureText(candidate).width > maxWidth) {
+        lines.push(line);
+        line = word;
+      } else {
+        line = candidate;
+      }
+    }
+    if (line) lines.push(line);
+
+    // Grow upward and downward from the anchor so the block stays centred.
+    const top = y - ((lines.length - 1) * lineHeight) / 2;
+    lines.forEach((l, i) => text(l, x, top + i * lineHeight, size, colour));
+    return lines.length;
+  }
+
   function menu() {
     overlay();
-    text('3D PONG', VIRTUAL_WIDTH / 2, 290, 110);
-    text(
+    const cx = view.width / 2;
+    const maxWidth = view.width - ui.pad * 2;
+    text('3D PONG', cx, ui.menu.titleY, ui.font(110));
+    wrapped(
       'the ball comes at you — watch its shadow to judge distance',
-      VIRTUAL_WIDTH / 2,
-      395,
-      30,
-      COLORS.textDim
+      cx,
+      ui.menu.blurbY,
+      ui.font(30),
+      COLORS.textDim,
+      maxWidth,
+      ui.menu.blurbLine
     );
-    text('choose a difficulty', VIRTUAL_WIDTH / 2, 495, 26, COLORS.textDim);
-    button(UI.menu.easy, 'EASY');
-    button(UI.menu.normal, 'NORMAL');
-    button(UI.menu.hard, 'HARD');
-    text(
+    text('choose a difficulty', cx, ui.menu.promptY, ui.font(26), COLORS.textDim);
+    button(ui.menu.buttons.easy, 'EASY');
+    button(ui.menu.buttons.normal, 'NORMAL');
+    button(ui.menu.buttons.hard, 'HARD');
+    wrapped(
       'harder opponents also dim the aiming reticle — HARD turns it off entirely',
-      VIRTUAL_WIDTH / 2,
-      730,
-      24,
-      COLORS.textDim
+      cx,
+      ui.menu.footerY,
+      ui.font(24),
+      COLORS.textDim,
+      maxWidth,
+      ui.font(30)
     );
   }
 
   function countdown(machine) {
     const remaining = Math.max(0, RULES.countdown - machine.time);
-    text(String(Math.ceil(remaining)), VIRTUAL_WIDTH / 2, VIRTUAL_HEIGHT / 2, 160);
+    text(String(Math.ceil(remaining)), view.width / 2, view.height / 2, ui.font(160));
   }
 
   function paused() {
     overlay();
-    text('PAUSED', VIRTUAL_WIDTH / 2, 320, 90);
-    button(UI.paused.resume, 'RESUME');
-    button(UI.paused.restart, 'RESTART');
-    button(UI.paused.menu, 'MENU');
+    text('PAUSED', view.width / 2, ui.paused.titleY, ui.font(90));
+    button(ui.paused.buttons.resume, 'RESUME');
+    button(ui.paused.buttons.restart, 'RESTART');
+    button(ui.paused.buttons.menu, 'MENU');
   }
 
   function gameover(world) {
     overlay();
     const won = world.score.player > world.score.ai;
+    const cx = view.width / 2;
     text(
       won ? 'YOU WIN' : 'YOU LOSE',
-      VIRTUAL_WIDTH / 2,
-      330,
-      100,
+      cx,
+      ui.gameover.titleY,
+      ui.font(100),
       won ? COLORS.player : COLORS.ai
     );
-    text(`${world.score.player} — ${world.score.ai}`, VIRTUAL_WIDTH / 2, 450, 64, COLORS.textDim);
-    button(UI.gameover.rematch, 'REMATCH');
-    button(UI.gameover.menu, 'MENU');
+    text(
+      `${world.score.player} — ${world.score.ai}`,
+      cx,
+      ui.gameover.scoreY,
+      ui.font(64),
+      COLORS.textDim
+    );
+    button(ui.gameover.buttons.rematch, 'REMATCH');
+    button(ui.gameover.buttons.menu, 'MENU');
   }
 
   return {
     resize,
 
     draw(world, machine, camera, juice) {
-      beginVirtual(juice.shakeX, juice.shakeY);
+      if (!ui) return; // never drawn before the first resize, but be explicit
+
+      beginUI(juice.shakeX, juice.shakeY);
       background();
 
-      if (machine.is(STATE.COUNTDOWN, STATE.PLAYING, STATE.PAUSED, STATE.GAMEOVER)) {
+      const inPlay = machine.is(STATE.COUNTDOWN, STATE.PLAYING, STATE.PAUSED, STATE.GAMEOVER);
+
+      if (inPlay) {
+        beginWorld(juice.shakeX, juice.shakeY);
         // Painter's algorithm: back to front. The far paddle goes down before
         // the cues and the ball, and your own paddle goes last because it is
         // nearest the camera.
@@ -282,9 +344,12 @@ export function createRenderer(canvas) {
         particles(camera, juice);
         ball(camera, world, juice);
         paddle(camera, world.player, COLORS.player);
-        hud(world);
       }
 
+      // Everything from here is a control or a caption, so it goes back into
+      // pixel space where a finger-sized thing stays finger-sized.
+      beginUI(juice.shakeX, juice.shakeY);
+      if (inPlay) hud(world);
       if (machine.is(STATE.MENU)) menu();
       if (machine.is(STATE.COUNTDOWN)) countdown(machine);
       if (machine.is(STATE.PAUSED)) paused();

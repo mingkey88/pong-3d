@@ -14,13 +14,70 @@
 // Two coordinate spaces
 // ---------------------------------------------------------------------------
 // WORLD space is where the game lives: a box, measured in world units.
-// VIRTUAL SCREEN space is the flat 1600x900 picture we project the box onto.
-// The renderer then scales that picture to whatever canvas the browser gave us.
+// SCREEN space is CSS pixels, whatever the browser happened to give us.
 //
-// Two conversions, stacked — and neither leaks into the simulation. Physics
-// never learns what a screen is.
-export const VIRTUAL_WIDTH = 1600;
-export const VIRTUAL_HEIGHT = 900;
+// Between them sits exactly one conversion, owned by viewport.js: a scale and
+// an origin, recomputed whenever the window changes. Neither space leaks into
+// the simulation — physics still never learns what a screen is.
+//
+// This used to be a fixed 1600x900 "virtual" picture that the renderer
+// letterboxed. Two numbers, hardcoded into four modules, which is why the game
+// could not adapt to a phone: nothing owned the decision, so everyone assumed
+// it. The 900 survives below as a reference height and nothing more.
+export const VIEWPORT = {
+  // Ceiling on the zoom. Also the anchor for UI type sizes, so a 16:9 window
+  // renders exactly as it did before this file learned about phones.
+  referenceHeight: 900,
+  referenceWidth: 1600,
+
+  // Fractions of the screen reserved above and below the arena, clamped into a
+  // sane pixel range. The bottom band is the one that matters on a touchscreen:
+  // it is where a thumb can rest without covering the ball's shadow.
+  topBand: 0.1,
+  bottomBand: 0.12,
+  bandMin: 56,
+  bandMax: 130,
+
+  padFraction: 0.03,
+  padMin: 16,
+  padMax: 48,
+
+  // Never zero. A zero-sized window is a real transient state during an
+  // orientation change, and a scale of 0 turns every later division into
+  // Infinity — which then sticks around after the window comes back.
+  minScale: 0.01,
+};
+
+// UI sizing, in CSS pixels at a 1600x900 reference, scaled per screen by
+// layout.js. Buttons are laid out in real pixels rather than in game units
+// because a control has to be big enough for a finger regardless of how far
+// away the arena happens to be drawn.
+export const UI = {
+  // Apple and Google both land near 44px as the smallest comfortable target.
+  // Below this, a button is decoration.
+  minTap: 44,
+  buttonW: 400,
+  buttonH: 110,
+  hudButton: 60,
+  gap: 24,
+  radius: 14,
+  // Type never shrinks past half the reference size — past that a phone shows
+  // an arena it can render but a menu it cannot read.
+  minTypeScale: 0.5,
+  maxTypeScale: 1.25,
+};
+
+export const TOUCH = {
+  // How far the paddle travels per pixel of thumb travel, relative to moving
+  // 1:1 with the arena as drawn. Above 1 because the arena on a phone is only
+  // a few hundred pixels wide and a thumb arcs rather than slides — 1:1 there
+  // means reaching a corner is a whole-hand movement.
+  gain: 1.6,
+  // A press that moves less than this is someone aiming at a button, not
+  // steering. Bigger than a mouse would need, because a finger always rolls a
+  // little on the way up.
+  tapSlop: 12,
+};
 
 // The arena. x and y are CENTRED (0 is the middle), z runs away from you.
 //   x: -500 .. +500      y: -300 (floor) .. +300 (ceiling)      z: 0 .. 2400
@@ -136,31 +193,10 @@ export const COLORS = {
   border: 'rgba(255,255,255,0.16)',
 };
 
-// ---------------------------------------------------------------------------
-// UI hit-boxes
-// ---------------------------------------------------------------------------
-// In VIRTUAL SCREEN space. Shared by render.js (which draws them) and main.js
-// (which tests taps against them), so a button can never be drawn somewhere you
-// can't actually tap — a classic and maddening bug.
-const cx = VIRTUAL_WIDTH / 2;
-
-export const UI = {
-  menu: {
-    easy: { x: cx - 660, y: 560, w: 400, h: 110 },
-    normal: { x: cx - 200, y: 560, w: 400, h: 110 },
-    hard: { x: cx + 260, y: 560, w: 400, h: 110 },
-  },
-  paused: {
-    resume: { x: cx - 210, y: 430, w: 420, h: 100 },
-    restart: { x: cx - 210, y: 550, w: 420, h: 100 },
-    menu: { x: cx - 210, y: 670, w: 420, h: 100 },
-  },
-  gameover: {
-    rematch: { x: cx - 440, y: 600, w: 420, h: 110 },
-    menu: { x: cx + 20, y: 600, w: 420, h: 110 },
-  },
-  hud: {
-    pause: { x: VIRTUAL_WIDTH - 88, y: 28, w: 60, h: 60 },
-    mute: { x: VIRTUAL_WIDTH - 164, y: 28, w: 60, h: 60 },
-  },
-};
+// The UI hit-boxes that used to live here have moved to layout.js, and become a
+// function of the screen instead of a table of constants.
+//
+// The comment they carried was right about the goal and wrong about how to
+// reach it: sharing one table between the code that draws a button and the code
+// that hit-tests it is necessary, but it does not help if the two disagree
+// about what a coordinate means. They did. See viewport.js.

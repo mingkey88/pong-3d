@@ -31,10 +31,19 @@
     -->
     <canvas id="game" aria-label="3D Pong game"></canvas>
 
-    <p class="hint">
+    <!--
+      Two hints, one shown at a time, chosen by `pointer: coarse` in the CSS.
+      Telling someone on a phone to press ESC is worse than telling them nothing.
+    -->
+    <p class="hint key-hint">
       <strong>W A S D</strong> or arrows &nbsp;·&nbsp; or just move the mouse
       &nbsp;·&nbsp; <strong>SPACE</strong> select &nbsp;·&nbsp;
       <strong>ESC</strong> pause &nbsp;·&nbsp; <strong>M</strong> mute
+    </p>
+
+    <p class="hint touch-hint">
+      <strong>drag anywhere</strong> to steer &nbsp;·&nbsp; keep your thumb low
+      and watch the shadow
     </p>
 
     <noscript>
