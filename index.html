@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!--
+      viewport-fit=cover + user-scalable=no: on phones this stops double-tap
+      zoom and the elastic overscroll bounce, both of which make a canvas game
+      feel broken when you're just trying to move a paddle.
+    -->
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#03050b" />
+    <meta
+      name="description"
+      content="3D Pong — a second game for the web, built with plain JavaScript, one canvas, and hand-written perspective projection."
+    />
+    <title>3D Pong</title>
+    <link rel="stylesheet" href="style.css" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%2303050b'/><path d='M4 6 L28 6 L23 26 L9 26 Z' fill='none' stroke='%234dd8ff' stroke-width='2'/><circle cx='16' cy='15' r='3' fill='white'/></svg>"
+    />
+  </head>
+  <body>
+    <!--
+      One canvas. The menus, the score, the reticle, the entire arena — all of
+      it drawn onto this single element by render.js. There is no other DOM and
+      no framework, which is why the whole thing loads instantly.
+    -->
+    <canvas id="game" aria-label="3D Pong game"></canvas>
+
+    <p class="hint">
+      <strong>W A S D</strong> or arrows &nbsp;·&nbsp; or just move the mouse
+      &nbsp;·&nbsp; <strong>SPACE</strong> select &nbsp;·&nbsp;
+      <strong>ESC</strong> pause &nbsp;·&nbsp; <strong>M</strong> mute
+    </p>
+
+    <noscript>
+      <p class="hint">This game needs JavaScript enabled.</p>
+    </noscript>
+
+    <!--
+      type="module" is what lets main.js use `import`. It also means the browser
+      loads this file over http:// only — opening the page as a file:// path
+      will fail with a CORS error. See the README for the one command that
+      fixes it.
+    -->
+    <script type="module" src="src/main.js"></script>
+  </body>
+</html>

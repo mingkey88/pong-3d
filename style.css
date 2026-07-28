@@ -1,0 +1,53 @@
+/*
+  The canvas is letterboxed by render.js rather than by CSS — the renderer has
+  to know the scale factor anyway in order to convert taps back into virtual
+  coordinates, so it may as well own the decision. All this file does is hand it
+  the whole window and get out of the way.
+*/
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  background: #03050b;
+  color: #e8eefc;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none; /* without this, dragging a paddle scrolls the page */
+}
+
+#game {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  cursor: crosshair;
+}
+
+.hint {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: max(10px, env(safe-area-inset-bottom));
+  margin: 0;
+  text-align: center;
+  font-size: 13px;
+  color: rgba(232, 238, 252, 0.42);
+  pointer-events: none; /* never steal a click meant for the paddle */
+}
+
+.hint strong {
+  color: rgba(232, 238, 252, 0.72);
+  font-weight: 600;
+}
+
+/* On a short window the hint would overlap the arena. Better gone than in the way. */
+@media (max-height: 520px) {
+  .hint {
+    display: none;
+  }
+}

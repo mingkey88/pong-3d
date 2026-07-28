@@ -1,0 +1,10 @@
+{
+  "name": "pong-3d",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "description": "A dependency-free 3D Pong built with plain JavaScript and one canvas.",
+  "scripts": {
+    "test": "node --test"
+  }
+}
