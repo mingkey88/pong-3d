@@ -4,9 +4,9 @@ import { createCamera } from '../src/camera.js';
 
 const near = (a, b, tol = 1e-6) => Math.abs(a - b) < tol;
 
-// A camera with no tilt, 1000 units behind the origin, is the simplest case to
+// A camera at height 0 derives a pitch of 0, so this is the simplest case to
 // reason about: pure perspective divide, nothing else.
-const flat = () => createCamera({ back: 1000, height: 0, pitch: 0, focal: 900, near: 60 });
+const flat = () => createCamera({ back: 1000, height: 0, lookAtZ: 0, focal: 900, near: 60 });
 
 test('a point at the arena centre projects to the centre of the screen', () => {
   const p = flat().project({ x: 0, y: 0, z: 0 });
@@ -43,9 +43,30 @@ test('points at or behind the near plane are culled instead of dividing by zero'
   assert.equal(camera.project({ x: 0, y: 0, z: -990 }), null); // inside near plane
 });
 
-test('pitch tilts the view without moving the depth axis origin', () => {
-  const tilted = createCamera({ back: 1000, height: 0, pitch: 0.3, focal: 900, near: 60 });
-  const p = tilted.project({ x: 0, y: 0, z: 0 });
-  assert.ok(p, 'centre should still be visible when tilted');
-  assert.ok(p.sy > 450, 'tilting the camera down pushes the centre lower on screen');
+// This is the assertion that catches a flipped pitch sign. Merely checking
+// "the view moved" passes for BOTH signs — one of them aims at the ceiling and
+// slides the arena off the bottom of the screen, which looks like a rendering
+// bug and isn't one. Pinning the aim point is what makes the test worth having.
+test('an elevated camera aims exactly at its lookAt point', () => {
+  const raised = createCamera({ back: 1000, height: 500, lookAtZ: 1200, focal: 900, near: 60 });
+  const target = raised.project({ x: 0, y: 0, z: 1200 });
+  assert.ok(target, 'the aim point must be visible');
+  assert.ok(near(target.sx, 800, 1e-9), `aim point drifted horizontally to ${target.sx}`);
+  assert.ok(near(target.sy, 450, 1e-9), `aim point should be dead centre, was ${target.sy}`);
+});
+
+test('raising the camera derives a downward tilt, not an upward one', () => {
+  const raised = createCamera({ back: 1000, height: 500, lookAtZ: 1200, focal: 900, near: 60 });
+  assert.ok(raised.pitch > 0, 'an elevated camera must tilt down');
+
+  // Looking down, the floor beneath you appears LOW and the far wall appears
+  // HIGH. If the sign were flipped, these two would swap.
+  const floorNearby = raised.project({ x: 0, y: -300, z: 0 });
+  const farWallTop = raised.project({ x: 0, y: 300, z: 2400 });
+  assert.ok(floorNearby.sy > 450, 'nearby floor should be below centre');
+  assert.ok(farWallTop.sy < 450, 'the top of the far wall should be above centre');
+});
+
+test('a camera at zero height derives zero pitch', () => {
+  assert.equal(createCamera({ back: 1000, height: 0, lookAtZ: 1200 }).pitch, 0);
 });

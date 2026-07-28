@@ -62,14 +62,16 @@ function shadow(ctx, camera, world) {
   const p = camera.project({ x: ball.pos.x, y: floorY, z: ball.pos.z });
   if (!p) return;
 
-  // Height above the floor, 0..1. A ball resting on the floor casts a tight
-  // dark shadow; a ball near the ceiling casts a big faint one. That contrast
-  // is doing real work — it's how you read height at a glance, the same way you
-  // do in life.
+  // Height above the floor, 0..1. A ball resting on the floor casts a tight,
+  // bright, definite mark; a ball near the ceiling casts a big faint one. That
+  // contrast is doing real work — it's how you read height at a glance, the
+  // same way you do in life.
   const height = (ball.pos.y - floorY) / ARENA.height;
   const radius = BALL.radius * p.scale * (1 + height * 1.6);
 
-  ctx.globalAlpha = CUES.shadowAlpha * (1 - height * 0.45);
+  // Floor at 1.0 down to ceiling at 0.35: always visible, never so strong at
+  // altitude that it competes with the ball itself for your attention.
+  ctx.globalAlpha = CUES.shadowAlpha * (1 - height * 0.65);
   ctx.fillStyle = COLORS.shadow;
   ctx.beginPath();
   // Squashed vertically, because we're looking at the floor at a shallow angle.

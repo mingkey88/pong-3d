@@ -64,11 +64,13 @@ export const BALL = {
 // floor is where the depth cues live. A camera at exactly paddle height renders
 // the floor edge-on, the shadow becomes useless, and the game turns into
 // guesswork.
+// There is deliberately no `pitch` here. The tilt is derived from `height` and
+// `lookAtZ` so the camera always aims where you told it to — see camera.js.
 export const CAMERA = {
-  back: 820, // distance behind the player plane (z = -820)
-  height: 90, // above arena centre
-  pitch: 0.22, // radians, tilted downward (~13°)
-  focal: 900, // larger = narrower field of view
+  back: 1200, // distance behind the player plane (camera sits at z = -1200)
+  height: 420, // above the arena's centre line — this is the "elevated" part
+  lookAtZ: ARENA.depth / 2, // aim at the middle of the box
+  focal: 1000, // larger = narrower field of view
   near: 60, // anything closer than this is clipped away
 };
 
@@ -93,8 +95,8 @@ export const RULES = {
 // these the ball is a dot that slowly grows, and humans judge that badly.
 export const CUES = {
   gridLines: 12, // floor grid lines along z
-  shadowAlpha: 0.34,
-  dropLineAlpha: 0.22,
+  shadowAlpha: 0.8, // the strongest cue — do not tune this down casually
+  dropLineAlpha: 0.34,
   // The reticle fades in across the final fraction of the approach, so the
   // early rally is read unaided and the reticle only confirms that read late.
   reticleFadeFrom: 0.4,
@@ -118,7 +120,11 @@ export const COLORS = {
   grid: 'rgba(120, 190, 255, 0.13)',
   ball: '#ffffff',
   ballGlow: 'rgba(130, 220, 255, 0.55)',
-  shadow: 'rgba(0, 0, 0, 0.55)',
+  // NOT black. A literal dark shadow on a near-black floor is invisible, which
+  // silently removes the single most important depth cue in the game — you get
+  // a "working" shadow that draws nothing. On a dark arena the ground marker
+  // has to be LIGHTER than what it sits on.
+  shadow: 'rgba(150, 215, 255, 0.85)',
   player: '#4dd8ff',
   ai: '#ff5fa2',
   reticle: 'rgba(77, 216, 255, 0.85)',
