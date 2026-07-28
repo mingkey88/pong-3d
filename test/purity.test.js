@@ -6,7 +6,12 @@ import { readFileSync } from 'node:fs';
 // exists — that's what lets physics3.js and game.js be tested with no browser
 // at all. It's an easy thing to say in a README and an easy thing to break by
 // accident six months later, so assert it instead of asserting it in prose.
-const PURE_FILES = ['vec3.js', 'physics3.js', 'camera.js', 'game.js'];
+// viewport.js and layout.js are on this list deliberately. They exist to answer
+// "how does this game meet this screen?", which sounds like the most
+// browser-bound question in the codebase — and is exactly why they take plain
+// numbers instead of reading the window. It's what lets the layout be checked
+// at a dozen screen sizes in a Node process with no display attached.
+const PURE_FILES = ['vec3.js', 'physics3.js', 'camera.js', 'game.js', 'viewport.js', 'layout.js'];
 const BROWSER_ONLY = [
   'document',
   'window',

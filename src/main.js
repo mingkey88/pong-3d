@@ -13,13 +13,7 @@
  * 2D game without a single edit.
  */
 
-import {
-  ARENA,
-  RULES,
-  UI,
-  VIRTUAL_WIDTH,
-  VIRTUAL_HEIGHT,
-} from './config.js';
+import { ARENA, RULES, TOUCH } from './config.js';
 import { startLoop } from './loop.js';
 import { STATE, createStateMachine } from './state.js';
 import { createInput } from './input.js';
@@ -28,6 +22,9 @@ import { createWorld, stepWorld, hasWinner } from './game.js';
 import { createRenderer } from './render.js';
 import { createJuice } from './juice.js';
 import { pointInRect } from './physics3.js';
+import { clamp } from './vec3.js';
+import { arenaBounds, planeBounds, fitViewport } from './viewport.js';
+import { layout } from './layout.js';
 import { unlock, sfx, toggleMute } from './audio.js';
 
 const canvas = document.getElementById('game');
@@ -40,27 +37,110 @@ const input = createInput(canvas, unlock);
 let world = createWorld('normal');
 let lastCountdownSecond = -1;
 
-renderer.resize();
-window.addEventListener('resize', () => renderer.resize());
+// The arena's projected size never changes — the camera is fixed — so measure
+// it once rather than on every resize.
+const bounds = arenaBounds(camera, ARENA);
+const playerPlane = planeBounds(camera, ARENA, 0);
+
+let view = null;
+let ui = null;
+
+/**
+ * Recompute where everything goes. Called on every event that can change the
+ * size of the window, which on a phone is more of them than you'd expect.
+ */
+function relayout() {
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  if (!width || !height) return;
+  view = fitViewport({ width, height, bounds });
+  ui = layout(width, height);
+  renderer.resize(view, ui);
+}
+
+relayout();
+
+// Three listeners for one question, because mobile browsers disagree about
+// which of them fires when the address bar slides away:
+//
+//   resize            — the reliable one on a desktop, unreliable on iOS
+//   orientationchange — fires BEFORE the new size is readable, hence the rAF
+//   visualViewport    — the only one that reports the address bar at all
+//
+// Recomputing twice is harmless; missing the change leaves the game drawn to a
+// window that no longer exists.
+const scheduleRelayout = () => requestAnimationFrame(relayout);
+window.addEventListener('resize', scheduleRelayout);
+window.addEventListener('orientationchange', scheduleRelayout);
+window.visualViewport?.addEventListener('resize', scheduleRelayout);
+
+// Switching apps, locking the phone or changing tabs shouldn't cost you a
+// point. loop.js already refuses to simulate the whole missing gap, so the ball
+// won't teleport — but it will still be mid-flight, unwatched, when you get
+// back. Pause instead.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && machine.is(STATE.PLAYING)) machine.set(STATE.PAUSED);
+});
+
+const halfW = ARENA.width / 2;
+const halfH = ARENA.height / 2;
+
+// Where the drag began, in world units, and which gesture it belongs to.
+let dragAnchor = null;
+let dragGesture = -1;
+
+/**
+ * How many world units the paddle should move per CSS pixel of finger travel.
+ *
+ * The player's plane is drawn `playerPlane.width * view.scale` pixels across
+ * and is `ARENA.width` units wide, so this is just those two divided — a gain
+ * of 1 would mean the paddle tracks your thumb exactly as far as it appears to
+ * move on screen.
+ */
+function worldPerPixel() {
+  return (ARENA.width / playerPlane.width / view.scale) * TOUCH.gain;
+}
 
 /**
  * Turn raw input into what the game asks for: "where does the player want the
- * paddle?" The game never learns whether that came from a key or a mouse.
- *
- * The pointer wins when it's present, because if you're using the mouse you're
- * using the mouse. The screen-to-world conversion is deliberately approximate —
- * mapping the cursor exactly onto the player's plane would need a full inverse
- * projection, and since the paddle chases at a finite speed anyway, nobody can
- * tell the difference. (Building that inverse is a good exercise; see README.)
+ * paddle?" The game never learns whether that came from a key, a mouse or a
+ * thumb — which is exactly why adding the thumb changed nothing downstream.
  */
 function readIntent() {
-  const pointer = input.pointer();
-  if (pointer) {
+  const drag = input.drag();
+  if (drag) {
+    // A new contact re-anchors to wherever the paddle actually is, so lifting
+    // and re-placing your thumb continues from here rather than snapping back
+    // to where the previous drag started.
+    if (drag.gesture !== dragGesture) {
+      dragGesture = drag.gesture;
+      dragAnchor = { x: world.player.x, y: world.player.y };
+    }
+    const perPixel = worldPerPixel();
+    // Clamped here rather than left to game.js so that dragging past the wall
+    // and back doesn't wind up an invisible surplus you then have to unwind.
+    dragAnchor.x = clamp(dragAnchor.x, -halfW, halfW);
+    dragAnchor.y = clamp(dragAnchor.y, -halfH, halfH);
     return {
-      targetX: ((pointer.x / VIRTUAL_WIDTH) * 2 - 1) * (ARENA.width / 2),
-      targetY: -((pointer.y / VIRTUAL_HEIGHT) * 2 - 1) * (ARENA.height / 2),
+      targetX: clamp(dragAnchor.x + drag.dx * perPixel, -halfW, halfW),
+      targetY: clamp(dragAnchor.y - drag.dy * perPixel, -halfH, halfH),
     };
   }
+
+  const pointer = input.pointer();
+  if (pointer) {
+    // Absolute pointing, mapped against the player's plane as actually drawn
+    // rather than against the whole window. The old code mapped against the
+    // window and called itself "deliberately approximate"; measuring the plane
+    // costs one projection at startup and removes the approximation.
+    const fx = (pointer.x - view.originX - playerPlane.minX * view.scale) / (playerPlane.width * view.scale);
+    const fy = (pointer.y - view.originY - playerPlane.minY * view.scale) / (playerPlane.height * view.scale);
+    return {
+      targetX: clamp((fx * 2 - 1) * halfW, -halfW, halfW),
+      targetY: clamp(-(fy * 2 - 1) * halfH, -halfH, halfH),
+    };
+  }
+
   return { x: input.axisX(), y: input.axisY() };
 }
 
@@ -105,27 +185,40 @@ function handleEvents(events) {
   }
 }
 
+/**
+ * Taps arrive in CSS pixels and layout.js positions buttons in CSS pixels, so
+ * they are compared directly. That equality is the whole fix for the tap bug —
+ * there is no longer a conversion between the two that could disagree.
+ */
 function handleTaps() {
   for (const tap of input.drainTaps()) {
+    const hit = (rect) => pointInRect(tap.x, tap.y, rect);
+
     if (machine.is(STATE.MENU)) {
-      if (pointInRect(tap.x, tap.y, UI.menu.easy)) startGame('easy');
-      else if (pointInRect(tap.x, tap.y, UI.menu.normal)) startGame('normal');
-      else if (pointInRect(tap.x, tap.y, UI.menu.hard)) startGame('hard');
+      if (hit(ui.menu.buttons.easy)) startGame('easy');
+      else if (hit(ui.menu.buttons.normal)) startGame('normal');
+      else if (hit(ui.menu.buttons.hard)) startGame('hard');
     } else if (machine.is(STATE.PAUSED)) {
-      if (pointInRect(tap.x, tap.y, UI.paused.resume)) machine.set(STATE.PLAYING);
-      else if (pointInRect(tap.x, tap.y, UI.paused.restart)) startGame(world.difficulty);
-      else if (pointInRect(tap.x, tap.y, UI.paused.menu)) machine.set(STATE.MENU);
+      if (hit(ui.paused.buttons.resume)) machine.set(STATE.PLAYING);
+      else if (hit(ui.paused.buttons.restart)) startGame(world.difficulty);
+      else if (hit(ui.paused.buttons.menu)) machine.set(STATE.MENU);
     } else if (machine.is(STATE.GAMEOVER)) {
-      if (pointInRect(tap.x, tap.y, UI.gameover.rematch)) startGame(world.difficulty);
-      else if (pointInRect(tap.x, tap.y, UI.gameover.menu)) machine.set(STATE.MENU);
-    } else if (machine.is(STATE.PLAYING)) {
-      if (pointInRect(tap.x, tap.y, UI.hud.pause)) machine.set(STATE.PAUSED);
-      else if (pointInRect(tap.x, tap.y, UI.hud.mute)) toggleMute();
+      if (hit(ui.gameover.buttons.rematch)) startGame(world.difficulty);
+      else if (hit(ui.gameover.buttons.menu)) machine.set(STATE.MENU);
+    } else if (machine.is(STATE.PLAYING) || machine.is(STATE.COUNTDOWN)) {
+      if (hit(ui.hud.pause)) machine.set(STATE.PAUSED);
+      else if (hit(ui.hud.mute)) toggleMute();
     }
   }
 }
 
 function update(dt) {
+  // A zero-sized window — real, and briefly, on the way through an orientation
+  // change — leaves nothing sensible to lay out, so relayout() declines to
+  // guess. Everything below reads that layout, so skip the frame rather than
+  // dereference it. The loop keeps running and the next resize fills it in.
+  if (!view || !ui) return;
+
   machine.tick(dt);
   handleTaps();
 

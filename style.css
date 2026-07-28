@@ -19,12 +19,27 @@ body {
   overflow: hidden;
   overscroll-behavior: none;
   touch-action: none; /* without this, dragging a paddle scrolls the page */
+
+  /* A long drag reads as a text selection on some browsers, which puts a blue
+     wash over the arena mid-rally. And a tap on a canvas gets the grey flash
+     Android gives links, which looks like a bug because here it is one. */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
 }
 
 #game {
   display: block;
   width: 100vw;
   height: 100vh;
+
+  /* Mobile browsers count the collapsing address bar inside 100vh, so the last
+     ~60px of the game sat below the fold until you scrolled — which this page
+     also disables. dvh is the viewport as it actually is right now; the vh line
+     above stays as the fallback for browsers without it. */
+  width: 100dvw;
+  height: 100dvh;
   cursor: crosshair;
 }
 
@@ -49,5 +64,30 @@ body {
 @media (max-height: 520px) {
   .hint {
     display: none;
+  }
+}
+
+/*
+  Naming keys to someone holding a phone is worse than saying nothing: it reads
+  as "this game isn't for you". `pointer: coarse` is the honest test — it asks
+  what the person is pointing WITH, not how wide their screen is, so a tablet
+  with a keyboard and a phone in landscape both get the right answer.
+*/
+.touch-hint {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .key-hint {
+    display: none;
+  }
+
+  .touch-hint {
+    display: block;
+  }
+
+  /* A crosshair cursor on a touchscreen is drawn by nothing and helps no one. */
+  #game {
+    cursor: default;
   }
 }
