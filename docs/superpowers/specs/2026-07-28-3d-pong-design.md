@@ -53,8 +53,14 @@ Project 1's virtual-coordinate idea survives, and gains a second layer:
 
 So there are now two conversions, and neither leaks into the simulation:
 physics never knows what a screen is, and the renderer never changes the world.
-The deep-and-narrow arena proportions are deliberate — depth is where the game
-happens, so the box is more than twice as long as it is wide.
+
+The deep-and-narrow proportions are deliberate, and the depth figure is set by
+reaction time rather than by looks. In the 2D game the ball crosses a
+1600-wide field at 720 u/s — roughly 2.2 seconds to read and respond. The 3D
+player has a strictly harder job: judge depth *and* move on two axes. So the
+arena is sized to give at least that much again, about 2.5 seconds at serve
+speed. A shorter box would be twitchier, but twitchy combined with
+hard-to-judge depth reads as unfair rather than exciting.
 
 ## 3. Camera
 
@@ -176,6 +182,18 @@ too strong and the game plays itself, too weak and it is guesswork. Its fade-in
 distance and opacity are `config.js` constants specifically so this can be
 tuned by feel, which is the only way it can be tuned.
 
+Decided behaviour:
+
+- It appears only while the ball is travelling toward the player.
+- It fades in across the final **40%** of the approach, so the early part of a
+  rally is read unaided and the reticle only confirms that read late.
+- It **re-predicts live**, updating as the ball bounces off walls. This is the
+  point: it rewards tracking the ball rather than replacing the need to.
+- Its opacity is scaled per difficulty (§7), from full help down to none.
+
+Drawn as a thin ring, not a filled bullseye — enough to locate, not enough to
+stare at instead of the ball.
+
 ## 7. AI
 
 The AI predicts the ball's arrival point in its own plane using the same
@@ -186,13 +204,19 @@ It is deliberately imperfect, on the same reasoning as project 1: a perfect AI
 never loses, which is not a game. Three presets vary reaction delay, aim error
 and movement speed:
 
-| Preset | Reaction | Error | Speed |
-| ------ | -------- | ----- | ----- |
-| Easy   | slowest  | largest | slowest |
-| Normal | moderate | moderate | slightly below player |
-| Hard   | fastest  | smallest | matches player |
+| Preset | Reaction | Error | Speed | Reticle |
+| ------ | -------- | ----- | ----- | ------- |
+| Easy   | slowest  | largest | slowest | full |
+| Normal | moderate | moderate | slightly below player | half opacity |
+| Hard   | fastest  | smallest | matches player | off |
 
 Exact values are `config.js` constants, tuned during implementation.
+
+Difficulty therefore changes **two** things: how good the opponent is, and how
+much the game tells you. The second is the more interesting axis — Hard is not
+merely a faster AI, it is the same arena with the training wheels removed, and
+it asks you to have actually learned to read depth. This costs one extra
+constant per preset.
 
 ## 8. Controls
 
